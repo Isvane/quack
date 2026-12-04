@@ -2,47 +2,55 @@ package com.isvane;
 
 import com.isvane.dto.DuckTransactionRequest;
 import com.isvane.dto.DuckTransactionResponse;
-import com.isvane.entity.DuckInventory;
+import com.isvane.entity.StoreInventory;
+import com.isvane.entity.UserInventory;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.persistence.LockModeType;
 import jakarta.transaction.Transactional;
 import jakarta.validation.Valid;
-
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 @ApplicationScoped
 public class DuckService {
+
+    private static final long STORE_ID = 1L;
 
     @ConfigProperty(name = "ducks.number", defaultValue = "100")
     int ducksNum;
 
     @Transactional
     void onStart(@Observes StartupEvent ev) {
-        if (DuckInventory.count() == 0) {
-            DuckInventory inventory = new DuckInventory();
-            inventory.storeDucks = ducksNum;
-            inventory.userDucks = 0;
-            inventory.persist();
+        if (StoreInventory.count() == 0) {
+            StoreInventory store = new StoreInventory();
+            store.id = STORE_ID;
+            store.storeDucks = ducksNum;
+            store.persist();
         }
     }
 
-    private DuckInventory getLockedInventory() {
-        return DuckInventory.<DuckInventory>findAll()
+    private StoreInventory getLockedStore() {
+        return StoreInventory.findById(
+            STORE_ID,
+            LockModeType.PESSIMISTIC_WRITE
+        );
+    }
+
+    private UserInventory getLockedUser(String userId) {
+        return UserInventory.<UserInventory>find("userId", userId)
             .withLock(LockModeType.PESSIMISTIC_WRITE)
             .firstResult();
     }
 
-    private DuckInventory getReadOnlyInventory() {
-        return DuckInventory.<DuckInventory>findAll().firstResult();
-    }
-
     @Transactional
-    public DuckTransactionResponse buy(@Valid DuckTransactionRequest request) {
-        DuckInventory inventory = getLockedInventory();
+    public DuckTransactionResponse buy(
+        String userId,
+        @Valid DuckTransactionRequest request
+    ) {
+        StoreInventory store = getLockedStore();
 
-        if (inventory == null) {
+        if (store == null) {
             return DuckTransactionResponse.error(
                 "Inventory is unavailable!",
                 0,
@@ -50,31 +58,42 @@ public class DuckService {
             );
         }
 
+        UserInventory user = getLockedUser(userId);
+        if (user == null) {
+            user = new UserInventory();
+            user.userId = userId;
+            user.ducks = 0;
+            user.persist();
+        }
+
         int quantity = request.quantity();
 
-        if (inventory.storeDucks < quantity) {
+        if (store.storeDucks < quantity) {
             return DuckTransactionResponse.error(
                 "Not enough stock",
-                inventory.userDucks,
-                inventory.storeDucks
+                user.ducks,
+                store.storeDucks
             );
         }
 
-        inventory.storeDucks -= quantity;
-        inventory.userDucks += quantity;
+        store.storeDucks -= quantity;
+        user.ducks += quantity;
 
         return DuckTransactionResponse.ok(
             "Success buying " + quantity + " amount of duck! Happy Quacking!",
-            inventory.userDucks,
-            inventory.storeDucks
+            user.ducks,
+            store.storeDucks
         );
     }
 
     @Transactional
-    public DuckTransactionResponse sell(@Valid DuckTransactionRequest request) {
-        DuckInventory inventory = getLockedInventory();
+    public DuckTransactionResponse sell(
+        String userId,
+        @Valid DuckTransactionRequest request
+    ) {
+        StoreInventory store = getLockedStore();
 
-        if (inventory == null) {
+        if (store == null) {
             return DuckTransactionResponse.error(
                 "Inventory is unavailable!",
                 0,
@@ -82,35 +101,41 @@ public class DuckService {
             );
         }
 
+        UserInventory user = getLockedUser(userId);
+
+        int currUserDucks = user != null ? user.ducks : 0;
         int quantity = request.quantity();
 
-        if (inventory.userDucks < quantity) {
+        if (currUserDucks < quantity) {
             return DuckTransactionResponse.error(
                 "Not enough ducks",
-                inventory.userDucks,
-                inventory.storeDucks
+                currUserDucks,
+                store.storeDucks
             );
         }
 
-        inventory.storeDucks += quantity;
-        inventory.userDucks -= quantity;
+        store.storeDucks += quantity;
+        user.ducks -= quantity;
 
         return DuckTransactionResponse.ok(
             "Success selling " +
                 quantity +
                 " amount of duck! don't worry, they are in good hands!",
-            inventory.userDucks,
-            inventory.storeDucks
+            user.ducks,
+            store.storeDucks
         );
     }
 
-    public int getUserDucks() {
-        DuckInventory inventory = getReadOnlyInventory();
-        return inventory != null ? inventory.userDucks : 0;
+    public int getUserDucks(String userId) {
+        UserInventory user = UserInventory.<UserInventory>find(
+            "userId",
+            userId
+        ).firstResult();
+        return user != null ? user.ducks : 0;
     }
 
     public int getStoreDucks() {
-        DuckInventory inventory = getReadOnlyInventory();
-        return inventory != null ? inventory.storeDucks : 0;
+        StoreInventory store = StoreInventory.findById(STORE_ID);
+        return store != null ? store.storeDucks : 0;
     }
 }
