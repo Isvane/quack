@@ -3,6 +3,7 @@ package com.isvane;
 import com.isvane.dto.*;
 import jakarta.inject.Inject;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.HeaderParam;
@@ -23,6 +24,7 @@ public class DuckResource {
     @POST
     @Path("/buy")
     public Response buy(
+        @NotBlank(message = "X-User-ID is required")
         @HeaderParam("X-User-ID") String userId,
         @Valid DuckTransactionRequest request
     ) {
@@ -42,6 +44,7 @@ public class DuckResource {
     @POST
     @Path("/sell")
     public Response sellDucks(
+        @NotBlank(message = "X-User-ID is required")
         @HeaderParam("X-User-ID") String userId,
         @Valid DuckTransactionRequest request
     ) {
